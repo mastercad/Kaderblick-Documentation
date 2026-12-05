@@ -14,13 +14,17 @@ exec 9>/run/kaderblick-docs-deploy.lock
 flock -w 30 9
 docker=(/usr/bin/docker --config /etc/kaderblick/registry)
 compose=("${docker[@]}" compose --env-file /dev/null -p kaderblick-docs -f /etc/kaderblick/docker-compose.docs.yaml)
-previous=$("${docker[@]}" inspect --format '{{.Config.Image}}' kaderblick-docs-app-1 2>/dev/null || true)
+previous=$("${docker[@]}" inspect --format '{{.Image}}' kaderblick-docs-app-1 2>/dev/null || true)
 "${docker[@]}" pull "$image"
+image=$("${docker[@]}" image inspect --format '{{.Id}}' "$image")
+[[ "$image" =~ ^sha256:[a-f0-9]{64}$ ]]
+/usr/local/libexec/kaderblick-check-release-image "$image"
 
 if ! APP_IMAGE="$image" "${compose[@]}" up -d --no-deps --no-build --pull never --wait --wait-timeout 35 app ||
     ! /usr/bin/curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 --max-time 5 \
         --output /dev/null http://127.0.0.1:8082/; then
-    if [[ $previous =~ ^ghcr\.io/mastercad/kaderblick-documentation(:[a-f0-9]{40}|@sha256:[a-f0-9]{64})$ ]]; then
+    if [[ $previous =~ ^sha256:[a-f0-9]{64}$ ]] &&
+        /usr/local/libexec/kaderblick-check-release-image "$previous"; then
         APP_IMAGE="$previous" "${compose[@]}" up -d --no-deps --no-build --pull never app
     fi
     exit 1

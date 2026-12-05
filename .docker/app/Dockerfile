@@ -3,7 +3,7 @@ FROM php:8.5.12-apache
 ENV TZ=Europe/Berlin
 ENV APP_ENV=prod
 
-RUN apt-get update && apt-get install -yqq \
+RUN apt-get update && apt-get upgrade -yqq && apt-get install -yqq \
     git \
     unzip \
     libicu-dev \

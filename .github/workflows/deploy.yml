@@ -50,6 +50,8 @@ jobs:
         with:
           context: .
           file: .docker/app/Dockerfile
+          pull: true
+          no-cache: true
           push: true
           tags: |
             ${{ steps.vars.outputs.image }}
