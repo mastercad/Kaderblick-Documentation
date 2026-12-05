@@ -18,7 +18,7 @@ previous=$("${docker[@]}" inspect --format '{{.Config.Image}}' kaderblick-docs-a
 "${docker[@]}" pull "$image"
 
 if ! APP_IMAGE="$image" "${compose[@]}" up -d --no-deps --no-build --pull never --wait --wait-timeout 35 app ||
-    ! /usr/bin/curl --fail --silent --show-error --retry 5 --retry-connrefused --max-time 5 \
+    ! /usr/bin/curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 --max-time 5 \
         --output /dev/null http://127.0.0.1:8082/; then
     if [[ $previous =~ ^ghcr\.io/mastercad/kaderblick-documentation(:[a-f0-9]{40}|@sha256:[a-f0-9]{64})$ ]]; then
         APP_IMAGE="$previous" "${compose[@]}" up -d --no-deps --no-build --pull never app
