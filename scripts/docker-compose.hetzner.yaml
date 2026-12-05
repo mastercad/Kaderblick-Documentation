@@ -1,0 +1,16 @@
+services:
+  app:
+    image: ${APP_IMAGE:?missing documentation image}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8082:80"
+    volumes:
+      - app_var:/var/www/symfony/var
+    networks:
+      - docs-kaderblick-net
+volumes:
+  app_var:
+    driver: local
+networks:
+  docs-kaderblick-net:
+    driver: bridge

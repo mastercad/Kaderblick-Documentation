@@ -84,110 +84,23 @@ jobs:
           env-slug:      global
           project-slug:  infrastructure-r-zu-j
 
-      - name: Fetch docs-kaderblick secrets
-        uses: ./.github/actions/infisical-fetch
-        with:
-          client-id:     ${{ secrets.INFISICAL_CLIENT_ID }}
-          client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
-          domain:        ${{ secrets.INFISICAL_URL }}
-          env-slug:      prod
-          project-slug:  docs-kaderblick-i-cuo
+      - name: Deploy through the restricted Hetzner documentation account
+        env:
+          DEPLOY_HOST: ${{ env.HETZNER_HOST }}
+          DEPLOY_KEY: ${{ env.HETZNER_SSH_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          ssh_dir="$(mktemp -d)"
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/key"
+          printf '%s %s\n' "$DEPLOY_HOST" 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOtFx8xNLnoFJWHW4bM13Y1te7LSJBurfCx/6PJfrgBi' > "$ssh_dir/known_hosts"
+          ssh -T -i "$ssh_dir/key" -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$ssh_dir/known_hosts" \
+            -o ServerAliveInterval=20 -o ServerAliveCountMax=3 \
+            "kaderblick_ci_docs@$DEPLOY_HOST" "docs-deploy $GITHUB_SHA"
 
-      # ------------------------------
-      # Release-Verzeichnis generieren
-      # ------------------------------
-      - name: Generate release directory name
-        id: release
-        run: echo "dir=${{ env.SERVER_PROJECT_PATH }}/releases/$(date +%Y%m%d_%H%M%S)" >> $GITHUB_OUTPUT
-
-      # ------------------------------
-      # Release-Verzeichnis auf dem Server anlegen
-      # ------------------------------
-      - name: Create release directory on server
-        uses: appleboy/ssh-action@v1.2.5
-        with:
-          host:     ${{ env.HETZNER_HOST }}
-          username: ${{ env.HETZNER_USER }}
-          key:      ${{ env.HETZNER_SSH_KEY }}
-          script: |
-            set -e
-            mkdir -p "${{ steps.release.outputs.dir }}"
-            chmod 755 "${{ steps.release.outputs.dir }}"
-
-      # ------------------------------
-      # Compose-Datei und .env.dist auf den Server kopieren
-      # ------------------------------
-      - name: Copy compose and env files to server
-        uses: appleboy/scp-action@v1.0.0
-        with:
-          host:     ${{ env.HETZNER_HOST }}
-          username: ${{ env.HETZNER_USER }}
-          key:      ${{ env.HETZNER_SSH_KEY }}
-          source:   "docker-compose.yaml,.env.dist"
-          target:   "${{ steps.release.outputs.dir }}"
-
-      # ------------------------------
-      # Image aus GHCR laden, Release aktivieren
-      # ------------------------------
-      - name: Deploy
-        uses: appleboy/ssh-action@v1.2.5
-        with:
-          host:     ${{ env.HETZNER_HOST }}
-          username: ${{ env.HETZNER_USER }}
-          key:      ${{ env.HETZNER_SSH_KEY }}
-          script: |
-            set -e
-            RELEASE_DIR="${{ steps.release.outputs.dir }}"
-            CURRENT_DIR="${{ env.SERVER_PROJECT_PATH }}/current"
-            IMAGE="ghcr.io/$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]'):${{ github.sha }}"
-
-            cd "$RELEASE_DIR"
-
-            # .env aus .env.dist erzeugen und für Produktion anpassen
-            cp .env.dist .env
-            sed -i 's/^APP_ENV=dev$/APP_ENV=prod/' .env
-            echo "APP_IMAGE=$IMAGE" >> .env
-
-            chmod -R 755 "$RELEASE_DIR"
-
-            # Bei GHCR anmelden und fertiges Image laden (kein Build auf dem Server)
-            echo "${{ env.GHCR_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-            docker pull "$IMAGE"
-
-            # Laufenden Container stoppen
-            docker compose -p kaderblick-docs down --remove-orphans || true
-
-            # Symlink auf neues Release setzen und Container starten
-            ln -sfn "$RELEASE_DIR" "$CURRENT_DIR"
-            cd "$CURRENT_DIR"
-            docker compose -p kaderblick-docs up -d --force-recreate --no-build
-
-      # ------------------------------
-      # Aufräumen: alte Releases und ungenutzte Images auf dem Server
-      # ------------------------------
-      - name: Cleanup server
-        uses: appleboy/ssh-action@v1.2.5
-        with:
-          host:     ${{ env.HETZNER_HOST }}
-          username: ${{ env.HETZNER_USER }}
-          key:      ${{ env.HETZNER_SSH_KEY }}
-          script: |
-            set -e
-            # Alte Release-Verzeichnisse löschen (nur die letzten 3 behalten)
-            cd "${{ env.SERVER_PROJECT_PATH }}/releases"
-            ls -1t | tail -n +4 | xargs -r -I {} rm -rf {}
-
-            # Alte gepullte SHA-Images dieses Projekts entfernen – aktives und :latest behalten
-            CURRENT_IMAGE="${{ env.DEPLOY_IMAGE }}"
-            REPO_PREFIX="ghcr.io/$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')"
-            docker images --filter "reference=${REPO_PREFIX}:*" --format "{{.Repository}}:{{.Tag}}" \
-              | grep -v ":latest$" \
-              | grep -vF "$CURRENT_IMAGE" \
-              | xargs -r docker rmi || true
-
-      # ------------------------------
-      # Aufräumen: alte Images in der GHCR (letzte 3 behalten)
-      # ------------------------------
       - name: Cleanup old GHCR images
         uses: actions/delete-package-versions@v5
         with:
