@@ -2,6 +2,13 @@ services:
   app:
     image: ${APP_IMAGE:?missing documentation image}
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [NET_RAW, MKNOD, SETFCAP, SETPCAP]
+    read_only: true
+    tmpfs:
+      - /run/apache2
+      - /tmp
     ports:
       - "127.0.0.1:8082:80"
     volumes:
